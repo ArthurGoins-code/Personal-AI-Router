@@ -145,7 +145,7 @@ loading is provided by the PAIR proxy endpoint.
   missing, malformed or failed inventory omits the key. A watcher polls these
   lists and pushes `engine:models-changed` after load, unload, idle eviction,
   download or deletion changes them.
-- Expose all of the above over the `engine:*` JSON-RPC surface to whatever orchestrates the service, plus an optional plain-HTTP LAN endpoint (`--http-port`, `GET /v1/models`) that serves the model list to a peer's discovery daemon (the list moved off the size-limited mDNS TXT onto HTTP).
+- Expose all of the above over the `engine:*` JSON-RPC surface to whatever orchestrates the service, plus an optional plain-HTTP LAN endpoint (`--http-port`, `GET /v1/models`) that serves the model list to a peer's discovery daemon (the list moved off the size-limited mDNS TXT onto HTTP). The same endpoint also serves `GET /v1/llamacpp-metrics`: a display-only, time-weighted per-model average generation speed in tok/s, measured from active slot counters and the engine's `/metrics` counters (enabled with the manifest's `--metrics` flag). The average remains available after generation and model unload until the engine stops or restarts. It is keyed by the router-reported model id per node — never by folder or file path — and never feeds routing or scheduling.
 
 **Out of scope**
 - **Inference traffic** — stays with `nvpair-proxy`; this service never proxies `/api/chat` etc.

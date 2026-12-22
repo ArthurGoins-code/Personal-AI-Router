@@ -267,6 +267,9 @@ interface ModularGpu {
     vramBytes: number
     vramUsedBytes: number
     utilizationPercent: number
+    temperatureCelsius?: number
+    powerWatts?: number
+    maxPowerWatts?: number
 }
 
 interface ModularCpu {
@@ -578,7 +581,25 @@ function gpuArrayValue(value: JsonValue | undefined): ModularGpu[] {
             name: stringValue(obj.name),
             vramBytes: numberValue(obj.vram_bytes),
             vramUsedBytes: numberValue(obj.vram_used_bytes),
-            utilizationPercent: numberValue(obj.utilization_percent)
+            utilizationPercent: numberValue(obj.utilization_percent),
+            temperatureCelsius:
+                typeof obj.temperature_celsius === 'number' &&
+                Number.isFinite(obj.temperature_celsius) &&
+                obj.temperature_celsius >= 0
+                    ? obj.temperature_celsius
+                    : undefined,
+            powerWatts:
+                typeof obj.power_watts === 'number' &&
+                Number.isFinite(obj.power_watts) &&
+                obj.power_watts >= 0
+                    ? obj.power_watts
+                    : undefined,
+            maxPowerWatts:
+                typeof obj.max_power_watts === 'number' &&
+                Number.isFinite(obj.max_power_watts) &&
+                obj.max_power_watts > 0
+                    ? obj.max_power_watts
+                    : undefined
         })
     }
     return gpus.sort((left, right) => nvidiaGpuRank(left) - nvidiaGpuRank(right))
@@ -725,7 +746,23 @@ function toMetrics(node: ModularNode, timestamp: number): NodeItemMetrics {
         gpuVramUsage: node.gpus.map((gpu, index) => ({
             id: `${node.id}:gpu:${index}`,
             value: gpu.vramBytes > 0 ? (gpu.vramUsedBytes / gpu.vramBytes) * 100 : 0
-        }))
+        })),
+        gpuTemperature: node.gpus.flatMap((gpu, index) =>
+            gpu.temperatureCelsius === undefined
+                ? []
+                : [{ id: `${node.id}:gpu:${index}`, value: gpu.temperatureCelsius }]
+        ),
+        gpuPower: node.gpus.flatMap((gpu, index) =>
+            gpu.powerWatts === undefined
+                ? []
+                : [
+                      {
+                          id: `${node.id}:gpu:${index}`,
+                          value: gpu.powerWatts,
+                          maxValue: gpu.maxPowerWatts
+                      }
+                  ]
+        )
     }
     return { id: node.id, current, historical: [current] }
 }

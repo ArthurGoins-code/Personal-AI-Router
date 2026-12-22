@@ -29,7 +29,7 @@ import (
 //     two ticks (it reports cumulative jiffies, so a single read is
 //     meaningless — we need a delta).
 //   - memory-used  : /proc/meminfo, MemTotal - MemAvailable.
-//   - GPU          : `nvidia-smi --query-gpu=uuid,utilization.gpu,memory.used`,
+//   - GPU          : `nvidia-smi --query-gpu=uuid,utilization.gpu,memory.used,temperature.gpu,power.draw,power.max_limit`,
 //     joined back to the static GPUInfo records by UUID (the statsKey that
 //     gpu_linux.go stamps on each adapter). On unified-memory architectures
 //     (UMA, e.g. Grace-Blackwell / DGX Spark) nvidia-smi returns [N/A] for
@@ -159,10 +159,10 @@ func (c *statsCollector) decodeGPU(out map[string]gpuStat) bool {
 	if c.nvidiaUnavailable.Load() {
 		return false
 	}
-	csv, err := nvidiaSmiCSV("uuid,utilization.gpu,memory.used")
+	csv, err := nvidiaSmiCSV("uuid,utilization.gpu,memory.used,temperature.gpu,power.draw,power.max_limit")
 	if err != nil {
 		if c.nvidiaUnavailable.CompareAndSwap(false, true) {
-			slog.Warn("nvidia-smi unavailable; GPU utilization / dedicated VRAM-used will not be reported",
+			slog.Warn("nvidia-smi unavailable; GPU utilization, temperature, power and dedicated VRAM-used will not be reported",
 				"err", err)
 		}
 		return false
@@ -303,7 +303,7 @@ func parseMeminfoUsed(s string) (uint64, bool) {
 }
 
 // parseNvidiaDynamic decodes the dynamic query (uuid,utilization.gpu,
-// memory.used) into the per-GPU snapshot map keyed by UUID — the same statsKey
+// memory.used,temperature.gpu,power.draw,power.max_limit) into the per-GPU snapshot map keyed by UUID — the same statsKey
 // gpu_linux.go stamped on each static GPUInfo. memory.used is in MiB
 // (-nounits) and converted to bytes; utilization.gpu is an integer percent,
 // clamped to 100. The returned sample count includes a parsed 0 % reading but
@@ -334,6 +334,22 @@ func parseNvidiaDynamic(out string) (map[string]gpuStat, int) {
 		}
 		if mib, err := strconv.ParseUint(fields[2], 10, 64); err == nil {
 			stat.VRAMUsed = mib * 1024 * 1024
+		}
+		if len(fields) >= 4 {
+			if temperature, err := strconv.ParseUint(fields[3], 10, 32); err == nil {
+				value := uint32(temperature)
+				stat.TemperatureCelsius = &value
+			}
+			if len(fields) >= 5 {
+				if watts, err := strconv.ParseFloat(fields[4], 64); err == nil && !math.IsNaN(watts) && !math.IsInf(watts, 0) && watts >= 0 {
+					stat.PowerWatts = &watts
+				}
+			}
+			if len(fields) >= 6 {
+				if watts, err := strconv.ParseFloat(fields[5], 64); err == nil && !math.IsNaN(watts) && !math.IsInf(watts, 0) && watts > 0 {
+					stat.MaxPowerWatts = &watts
+				}
+			}
 		}
 		res[uuid] = stat
 	}

@@ -7,6 +7,7 @@ import { useConnectionStore } from '@/ui/stores/connection.store'
 import { useNodesStore } from '@/ui/stores/nodes.store'
 import { useErrorsStore } from '@/ui/stores/errors.store'
 import { useMetricsStore } from '@/ui/stores/metrics.store'
+import { useLlamaCppMetricsStore } from '@/ui/stores/llamacpp-metrics.store'
 import { useWorkloadsStore } from '@/ui/stores/workloads.store'
 import { useEngineStatusStore } from '@/ui/stores/engine-status.store'
 import { useEngineModelsStore } from '@/ui/stores/engine-models.store'
@@ -66,6 +67,7 @@ async function initializeAllStores(): Promise<void> {
     await useDiscoveredNodesStore.getState().initialize()
     await useClusterInvitationsStore.getState().initialize(clusterInitial)
     useMetricsStore.getState().initialize()
+    useLlamaCppMetricsStore.getState().initialize()
 
     let engineInitial: EngineInitialState | undefined
     if (window.pairApi) {
@@ -112,6 +114,7 @@ function cleanupAllStores(): void {
     useDiscoveredNodesStore.getState().cleanup()
     useClusterInvitationsStore.getState().cleanup()
     useMetricsStore.getState().cleanup()
+    useLlamaCppMetricsStore.getState().cleanup()
     useEngineStatusStore.getState().cleanup()
     useEngineModelsStore.getState().cleanup()
     useEngineProgressStore.getState().cleanup()
@@ -136,6 +139,7 @@ async function resyncAllStores(): Promise<void> {
     await useWorkloadsStore.getState().refresh()
     useErrorsStore.getState().refresh()
     useMetricsStore.getState().clearAll()
+    useLlamaCppMetricsStore.getState().clearAll()
 
     let engineInitial: EngineInitialState | undefined
     if (window.pairApi) {

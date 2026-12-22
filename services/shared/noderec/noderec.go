@@ -369,6 +369,10 @@ const (
 	NotifyNodeRemoved    = "discovery:node-removed"
 	NotifyNodeTelemetry  = "discovery:node-telemetry"
 	NotifyNodeInfo       = "discovery:node-info"
+	// NotifyLlamaMetrics is scanner -> broker: a node's llama.cpp generation
+	// speeds, derived from the engine-manager's /v1/llamacpp-metrics. It is
+	// display-only data; the broker relays it without feeding the scheduler.
+	NotifyLlamaMetrics = "discovery:llama-metrics"
 
 	// NotifyNodes is the broker relay -> subscriber push: the subscriber's full
 	// filtered node set, re-sent on every change. Consumers replace their set
@@ -430,10 +434,13 @@ type ReadyParams struct {
 // directory entry. Consolidated here so the daemon, the broker relay, and
 // clients share one shape.
 type GPUInfo struct {
-	Name               string `json:"name"`
-	VramBytes          uint64 `json:"vram_bytes,omitempty"`
-	VramUsedBytes      uint64 `json:"vram_used_bytes,omitempty"`
-	UtilizationPercent uint32 `json:"utilization_percent,omitempty"`
+	Name               string   `json:"name"`
+	VramBytes          uint64   `json:"vram_bytes,omitempty"`
+	VramUsedBytes      uint64   `json:"vram_used_bytes,omitempty"`
+	UtilizationPercent uint32   `json:"utilization_percent,omitempty"`
+	TemperatureCelsius *uint32  `json:"temperature_celsius,omitempty"`
+	PowerWatts         *float64 `json:"power_watts,omitempty"`
+	MaxPowerWatts      *float64 `json:"max_power_watts,omitempty"`
 }
 
 type CPUInfo struct {
@@ -801,6 +808,27 @@ type NodeTelemetry struct {
 	GPUUtilizationPct uint32 `json:"gpuUtilizationPercent"`
 	TelemetryValid    bool   `json:"telemetryValid"`
 	MSSince           int64  `json:"msSince"`
+}
+
+// LlamaModelSpeed is one llama.cpp model's average generation rate.
+// ID is the router-reported model id for that node, byte-for-byte — never a
+// folder name, file path, or GGUF basename — so a renamed model folder on one
+// node cannot disturb another node's series. TokensPerSecond is omitted
+// until a measurement exists.
+type LlamaModelSpeed struct {
+	ID              string   `json:"id"`
+	TokensPerSecond *float64 `json:"tokensPerSecond,omitempty"`
+}
+
+// LlamaMetricsEvent is a node's llama.cpp generation-speed observation.
+// Supported is false when the engine was started without --metrics (or is
+// not running); Models then carries no speeds. SampledAt is the
+// engine-manager's scrape time, so consumers age the sample from it.
+type LlamaMetricsEvent struct {
+	HostUUID  string            `json:"hostUuid"`
+	SampledAt time.Time         `json:"sampledAt"`
+	Supported bool              `json:"supported"`
+	Models    []LlamaModelSpeed `json:"models"`
 }
 
 // Aged advances the sample age without changing its identity or measurements.

@@ -503,12 +503,14 @@ type scannerProcess struct {
 	// workloads are keyed by) plus its display name (for the error
 	// message). Kept distinct from the store's own onChange (which is id-less)
 	// because the sweep needs to know *which* node departed.
-	onNodeLost         func(uuid, name string)
-	onTelemetry        func(noderec.NodeTelemetry)
-	onTelemetryRemoved func(hostUUID string)
-	onLocalNode        func(noderec.DirectoryNode)
-	onNodeInfo         func(noderec.NodeInfoEvent)
-	localInfo          chan localInfoObservation
+	onNodeLost            func(uuid, name string)
+	onTelemetry           func(noderec.NodeTelemetry)
+	onTelemetryRemoved    func(hostUUID string)
+	onLlamaMetrics        func(noderec.LlamaMetricsEvent)
+	onLlamaMetricsRemoved func(hostUUID string)
+	onLocalNode           func(noderec.DirectoryNode)
+	onNodeInfo            func(noderec.NodeInfoEvent)
+	localInfo             chan localInfoObservation
 	// activity queues peer liveness reports for the scanner. It exists so the
 	// proxy-reader goroutine that receives them never waits on the scanner's
 	// pipe: reports arrive while inference is streaming, and a wedged scanner
@@ -557,6 +559,8 @@ func startScanner(
 	onNodeLost func(uuid, name string),
 	onTelemetry func(noderec.NodeTelemetry),
 	onTelemetryRemoved func(hostUUID string),
+	onLlamaMetrics func(noderec.LlamaMetricsEvent),
+	onLlamaMetricsRemoved func(hostUUID string),
 	onLocalNode func(noderec.DirectoryNode),
 	onNodeInfo func(noderec.NodeInfoEvent),
 	extraArgs ...string,
@@ -581,21 +585,23 @@ func startScanner(
 	}
 
 	sp := &scannerProcess{
-		stateMu:            stateMu,
-		mesh:               mesh,
-		cmd:                cmd,
-		stdin:              stdin,
-		peer:               NewPeer(NewCodec(readWriter{stdout, stdin})),
-		store:              store,
-		relayDir:           relayDir,
-		onNodeLost:         onNodeLost,
-		onTelemetry:        onTelemetry,
-		onTelemetryRemoved: onTelemetryRemoved,
-		onLocalNode:        onLocalNode,
-		onNodeInfo:         onNodeInfo,
-		localInfo:          make(chan localInfoObservation, 1),
-		activity:           make(chan nodeActivityReport, activityQueueDepth),
-		done:               make(chan struct{}),
+		stateMu:               stateMu,
+		mesh:                  mesh,
+		cmd:                   cmd,
+		stdin:                 stdin,
+		peer:                  NewPeer(NewCodec(readWriter{stdout, stdin})),
+		store:                 store,
+		relayDir:              relayDir,
+		onNodeLost:            onNodeLost,
+		onTelemetry:           onTelemetry,
+		onTelemetryRemoved:    onTelemetryRemoved,
+		onLlamaMetrics:        onLlamaMetrics,
+		onLlamaMetricsRemoved: onLlamaMetricsRemoved,
+		onLocalNode:           onLocalNode,
+		onNodeInfo:            onNodeInfo,
+		localInfo:             make(chan localInfoObservation, 1),
+		activity:              make(chan nodeActivityReport, activityQueueDepth),
+		done:                  make(chan struct{}),
 	}
 
 	go sp.peer.Serve(nil, sp.handleNotify)
@@ -801,6 +807,9 @@ func (s *scannerProcess) handleNotify(method string, params json.RawMessage) {
 		if method == noderec.NotifyNodeRemoved && verified && s.onTelemetryRemoved != nil {
 			s.onTelemetryRemoved(ev.Node.HostUUID)
 		}
+		if method == noderec.NotifyNodeRemoved && s.onLlamaMetricsRemoved != nil {
+			s.onLlamaMetricsRemoved(ev.Node.HostUUID)
+		}
 		if s.store != nil {
 			if method == noderec.NotifyNodeRemoved {
 				// Drop the scanner's claim by the same UUID key Upsert used. Only
@@ -838,6 +847,21 @@ func (s *scannerProcess) handleNotify(method string, params json.RawMessage) {
 		if s.store != nil && s.store.verifiedSource(telemetry.HostUUID, sourceScanner) && s.onTelemetry != nil {
 			telemetry = telemetry.Aged(time.Since(receivedAt))
 			s.onTelemetry(telemetry)
+		}
+	case noderec.NotifyLlamaMetrics:
+		var event noderec.LlamaMetricsEvent
+		if err := json.Unmarshal(params, &event); err != nil {
+			slog.Warn("daemon emitted invalid llama metrics", "err", err)
+			return
+		}
+		if event.HostUUID == "" {
+			return
+		}
+		if !s.currentHost(event.HostUUID) {
+			return
+		}
+		if s.store != nil && s.store.verifiedSource(event.HostUUID, sourceScanner) && s.onLlamaMetrics != nil {
+			s.onLlamaMetrics(event)
 		}
 	case noderec.NotifyNodeInfo:
 		var value noderec.NodeInfoEvent

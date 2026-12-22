@@ -228,6 +228,51 @@ func TestBuildResponse_MergesStaticInventoryAndDynamicGPUReadings(t *testing.T) 
 	assert.Equal(t, uint32(0), typed.GPUs[1].UtilizationPercent, "gpu 1 UtilizationPercent")
 }
 
+func TestBuildResponse_ReportsTemperatureOnlyWhenAvailable(t *testing.T) {
+	temperature := uint32(0)
+	static := []GPUInfo{{Name: "GPU 0", statsKey: "gpu-a"}, {Name: "GPU 1", statsKey: "gpu-b"}}
+	snap := statsSnapshot{GPU: map[string]gpuStat{"gpu-a": {TemperatureCelsius: &temperature}}}
+	typed, raw := buildResponseDecode(t, static, nil, 0, snap)
+
+	require.NotNil(t, typed.GPUs[0].TemperatureCelsius)
+	assert.Zero(t, *typed.GPUs[0].TemperatureCelsius)
+	assert.Nil(t, typed.GPUs[1].TemperatureCelsius)
+	gpus, ok := raw["GPUs"].([]any)
+	require.True(t, ok)
+	require.Len(t, gpus, 2)
+	first, ok := gpus[0].(map[string]any)
+	require.True(t, ok)
+	second, ok := gpus[1].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, float64(0), first["temperature_celsius"])
+	assert.NotContains(t, second, "temperature_celsius")
+}
+
+func TestBuildResponse_ReportsAvailableGPUPower(t *testing.T) {
+	power, maximum := 0.0, 295.5
+	static := []GPUInfo{{Name: "GPU A", statsKey: "gpu-a"}, {Name: "GPU B", statsKey: "gpu-b"}}
+	snap := statsSnapshot{GPU: map[string]gpuStat{"gpu-a": {PowerWatts: &power, MaxPowerWatts: &maximum}}}
+	typed, raw := buildResponseDecode(t, static, nil, 0, snap)
+
+	require.NotNil(t, typed.GPUs[0].PowerWatts)
+	require.NotNil(t, typed.GPUs[0].MaxPowerWatts)
+	assert.Zero(t, *typed.GPUs[0].PowerWatts)
+	assert.Equal(t, 295.5, *typed.GPUs[0].MaxPowerWatts)
+	assert.Nil(t, typed.GPUs[1].PowerWatts)
+	assert.Nil(t, typed.GPUs[1].MaxPowerWatts)
+	gpus, ok := raw["GPUs"].([]any)
+	require.True(t, ok)
+	require.Len(t, gpus, 2)
+	first, ok := gpus[0].(map[string]any)
+	require.True(t, ok)
+	second, ok := gpus[1].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, float64(0), first["power_watts"])
+	assert.Equal(t, 295.5, first["max_power_watts"])
+	assert.NotContains(t, second, "power_watts")
+	assert.NotContains(t, second, "max_power_watts")
+}
+
 // TestBuildResponseUnifiedMemoryUsesSystemSnapshot verifies that UMA memory
 // usage comes from the independently collected system-memory snapshot. It must
 // remain available when nvidia-smi produced no dynamic GPU row, and a matching

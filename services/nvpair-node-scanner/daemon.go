@@ -483,6 +483,7 @@ func (d *daemon) run(ctx context.Context) {
 	// Refresh peer inventory periodically and models after authentication, so
 	// model changes converge independently of mDNS. Stops with ctx.
 	go d.refreshPeersLoop(ctx)
+	go d.refreshLlamaMetricsLoop(ctx)
 	go d.authenticateCandidatesLoop(ctx)
 	go d.refreshTelemetryLoop(ctx)
 	go d.refreshHardwarePreviewsLoop(ctx)

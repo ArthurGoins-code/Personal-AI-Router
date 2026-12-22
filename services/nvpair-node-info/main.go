@@ -29,10 +29,13 @@ import (
 )
 
 type GPUInfo struct {
-	Name               string `json:"name"`
-	VramBytes          uint64 `json:"vram_bytes,omitempty"`
-	VramUsedBytes      uint64 `json:"vram_used_bytes,omitempty"`
-	UtilizationPercent uint32 `json:"utilization_percent,omitempty"`
+	Name               string   `json:"name"`
+	VramBytes          uint64   `json:"vram_bytes,omitempty"`
+	VramUsedBytes      uint64   `json:"vram_used_bytes,omitempty"`
+	UtilizationPercent uint32   `json:"utilization_percent,omitempty"`
+	TemperatureCelsius *uint32  `json:"temperature_celsius,omitempty"`
+	PowerWatts         *float64 `json:"power_watts,omitempty"`
+	MaxPowerWatts      *float64 `json:"max_power_watts,omitempty"`
 
 	// statsKey is the opaque per-adapter identifier used to join this
 	// static GPUInfo against statsCollector.Snapshot() results. Its
@@ -237,6 +240,9 @@ func buildResponseAt(gpus []GPUInfo, cpuStatic *CPUInfo, memTotal uint64, snap s
 				gpu.VramUsedBytes = s.VRAMUsed
 			}
 			gpu.UtilizationPercent = s.UtilizationPct
+			gpu.TemperatureCelsius = s.TemperatureCelsius
+			gpu.PowerWatts = s.PowerWatts
+			gpu.MaxPowerWatts = s.MaxPowerWatts
 		}
 	}
 

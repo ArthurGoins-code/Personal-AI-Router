@@ -1,0 +1,351 @@
+---
+title: llama.cpp Token Generation Speed (Design)
+description: Display-only llama.cpp generation speed for models across the cluster.
+---
+
+{/*
+SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+SPDX-License-Identifier: Apache-2.0
+*/}
+
+# llama.cpp token generation speed — design
+
+> **Status: implemented.** This document describes the change as built; it
+> follows the existing backend-owned telemetry patterns and reimplements no
+> routing, scheduling, or cryptography in TypeScript. One deviation from the
+> original proposal: the engine-manager poller runs as a process-lifetime
+> goroutine (`watchLlamaMetrics`, started next to `watchLoaded`) that reads
+> the engine's live running/port state each tick, rather than being tied to
+> the health-loop lifecycle — this picks up adopted engines discovered later
+> without a restart.
+
+## Summary
+
+llama-server exposes a Prometheus-compatible `GET /metrics` endpoint that
+reports completed-generation counters; `/slots` reports active generation.
+PAIR scrapes both on each node where llama.cpp runs, derives the running
+average generation speed in tokens/second, and shows it next to the model in the
+desktop app. The feature is **display only**: the value is never fed to the
+job scheduler, the proxies, or any routing decision.
+
+The central design constraint is model identity. In the target use case the
+same model runs on three machines, and each machine's copy lives under a
+different folder name inside `~/.llamacpp`. The metrics pipeline must
+therefore never identify a model by its folder name, file path, or GGUF
+file name. It identifies a model only by the `id` the llama.cpp router
+itself reports for that node, resolved live on every poll (see
+[Model identity under renamed folders](#model-identity-under-renamed-folders)).
+
+## Goals and non-goals
+
+Goals:
+
+- Show average generation speed in tok/s for each llama.cpp model,
+  on the local node and on every paired node, in the desktop app.
+- Work when model folders under `~/.llamacpp` have been renamed, and when
+  the same model runs on several nodes at once.
+- Retain the running average through idle periods and model unloads while the
+  engine remains running. Engines without metrics and mixed-version peers
+  have no speed until they provide a measurement.
+- Reuse the trust model that already protects model inventory: loopback
+  plaintext for self, pinned-peer mTLS for peers.
+
+Non-goals:
+
+- No change to routing, scheduling, load balancing, or proxy behaviour.
+  GPU pressure remains the scheduler's only telemetry input.
+- No prompt-processing speed or request counts. Only generation speed is shown.
+- No support for Ollama, LM Studio, or vLLM metrics. Each engine's metrics
+  surface is different; generalising is a separate design.
+- No filesystem scanning of `~/.llamacpp`. PAIR does not read the llama.cpp
+  cache directory today and this change does not add that.
+- No persistent mapping between folder names, file paths, and model ids.
+
+## Current state
+
+- `services/nvpair-engine-manager/manifests/llamacpp.json` launches
+  `llama-server` with `--sleep-idle-seconds 300 --metrics --host {host} --port {port}
+  --cors-origins ""`, binds it to `127.0.0.1:8081`, and health-probes
+  `/health` every 5 seconds.
+- The engine is always run in router mode: the readiness probe requires
+  `role: "router"` from `/props`.
+- Model identity comes only from the router. `list_models` and
+  `loaded_models` are `GET /models` extractions (`data[].id`, filtered by
+  `status.value == "loaded"` for loaded models). The result is published as
+  `modelsByEngine` / `loadedByEngine` through `GET /v1/models` on
+  engine-manager's LAN surface, which is plain HTTP loopback-only for self
+  and pinned-peer mTLS for peers (`services/nvpair-engine-manager/httpserver.go`).
+  The node scanner enriches peer inventories from that surface every 15
+  seconds (`refreshPeersLoop`).
+- Hardware telemetry (CPU/GPU utilisation) already flows node-info →
+  scanner → broker cache → `metrics:update` push → `metrics.store` →
+  node cards. That path is hardware-scoped, not engine-scoped, and is not
+  reused for this feature (see [Transport](#transport)).
+- The desktop shows loaded models in `ModelSection` under each engine row
+  (`BackendRow`), keyed by the same `loadedByEngine` ids.
+
+## Upstream `/metrics` facts
+
+The manifest pins llama.cpp build `b11146`:
+
+- The endpoint is off by default and enabled with `--metrics`
+  (`LLAMA_ARG_ENDPOINT_METRICS`).
+- In router mode, `GET /metrics` requires `?model=<model_id>` and returns
+  `400` without it. Each query targets one loaded model's child server.
+- Relevant series:
+
+  | Metric | Type | Meaning |
+  | --- | --- | --- |
+  | `llamacpp:tokens_predicted_total` | Counter | Generation tokens so far |
+  | `llamacpp:tokens_predicted_seconds_total` | Counter | Generation time in seconds so far |
+  | `llamacpp:predicted_tokens_seconds` | Gauge | *Lifetime average* generation throughput |
+
+- The gauge is a lifetime average, and generation counters are flushed when a
+  request ends. For earlier readings, `/slots?model=<model_id>` exposes each
+  active slot's task ID and decoded-token count. Matching consecutive samples
+  of the same task provides provisional tokens and generation time without
+  inspecting prompt text.
+  If the slot endpoint is disabled, completed-generation counters remain
+  available when `/metrics` is enabled.
+- When `--metrics` is not set, the endpoint returns `501`
+  ("This server does not support metrics endpoint"). Adopted or
+  externally-started llama-servers will normally be in this state.
+
+
+## Model identity under renamed folders
+
+This section is normative for the implementation. PAIR never scans
+`~/.llamacpp`, so it has no opinion about what a folder is called. Whether
+the router derives a model `id` from a cache path, a preset, or GGUF
+metadata is upstream's business; PAIR sees only the final `id` string.
+
+Invariants:
+
+1. **Key by `(node HostUUID, router-reported id)`.** Never by folder name,
+   file path, GGUF basename, or model id alone. The same model on three
+   nodes is three independent series; two nodes may report the same id or
+   different ids, and both cases must work.
+2. **Re-resolve the loaded set on every poll** from `GET /models`
+   (`status.value == "loaded"`), using the exact extraction the
+   `loaded_models` action already uses. Scrape `/metrics?model=…` only for
+   ids in that live loaded set, and URL-encode the id (ids contain `/` and
+   `:`). Never keep a cached id → path or id → folder mapping.
+3. **No normalisation or fuzzy matching.** No case-folding, no stripping a
+   folder prefix, no matching on display name. The id used for the
+   `/metrics` query, the delta bookkeeping, and the UI row is byte-for-byte
+   the router's `id`. This matches the proxy's existing `exactID` model
+   naming for llama.cpp.
+4. **A changed id starts a fresh series.** A speed is never transferred to
+   a different id. Unloading clears counter and slot baselines, but retains
+   the average under the original id until the engine stops or restarts.
+5. **Renaming is not PAIR's job.** If a rename happens while the server is
+   running, the router does not re-discover the model until restart
+   (upstream behaviour, same as adding a model). PAIR must not attempt to
+   reconcile the filesystem, reload models, or rewrite settings to fix it.
+   The speed row appears once the router reports the new id and it generates
+   a measurement — or does not appear if the rename broke discovery.
+
+Scenarios this must handle:
+
+| Scenario | Expected behaviour |
+| --- | --- |
+| Same model, three nodes, different folder names | Three rows, one per node, each keyed by that node's own reported id; no cross-node merging or averaging. |
+| Folder renamed, router now reports a different id | New series shows a speed once measured. No old value is shown under the new id. |
+| Folder renamed while server running | No speed until restart; no error surfaced by the metrics pipeline. |
+| Model unloaded, then reloaded | Previous baselines are discarded; the average stays visible and incorporates subsequent generation. |
+| Engine restarted | The average resets and a fresh one appears once generation resumes. |
+| Idle model after a prompt | The average stays visible and does not include idle time. |
+| Loaded model that has never generated | No speed shown until generation can be measured. |
+
+
+## Design
+
+### Flow
+
+```
+llama-server (loopback :8081, --metrics)
+  GET /models            -> loaded ids (status.value == "loaded")
+  GET /metrics?model=<id> -> Prometheus counters, per loaded model
+  GET /slots?model=<id>   -> active task and decoded-token counts
+        |
+nvpair-engine-manager (owner of the engine)
+  polls every 1 s, derives average tok/s, caches totals until stop
+  GET /v1/llamacpp-metrics   (loopback plaintext / pinned-peer mTLS, as /v1/models)
+        |
+nvpair-node-scanner (one fetch loop per node, 1 s)
+  pinned-mTLS fetch, last-good on failure, drops on node eviction
+        |
+nvpair-ui-broker
+  display-only cache (no scheduler fan-out), pushes engine:llamacpp-metrics
+        |
+desktop (ModularSupervisor -> bridge state -> store -> ModelSection rows)
+  average tok/s next to each measured llama.cpp model
+```
+
+### Enabling `--metrics`
+
+Add `--metrics` to `runtime.args` and to `editable_launch.fixed_args` in
+`manifests/llamacpp.json`. `fixed_args` is an enforced prefix: launch
+validation (`launch_controls.go`, `settings.go`) rejects a saved launch
+text that does not start with it, so the flag cannot be dropped by a custom
+launch command.
+
+Migration: saved launch texts written before this change lack the flag and
+would fail validation. The implementation must rewrite a saved launch text
+once by inserting `--metrics` immediately after the executable (before the
+controls), only when the text otherwise matches the old prefix and does not
+already contain `--metrics`. Tests must cover old-format texts, texts that
+already contain the flag, and texts with extra user arguments preserved
+verbatim.
+
+### Engine-manager poller
+
+New file `services/nvpair-engine-manager/llamacppmetrics.go`:
+
+- A process-lifetime poller observes managed and adopted engines. Its cache
+  is scoped to the engine start generation and port.
+- Interval: 1 second.
+- Each tick: fetch `GET /models` via the existing action machinery, take
+  the loaded ids, then scrape `GET /metrics?model=<url-escaped id>` for
+  each, together with `GET /slots?model=…`. Use the shared HTTP client
+  (`e.client`, connection reuse) with a
+  per-request timeout of about 1.5 s, and bound the response body like the
+  existing probe reads. Scrape loaded models concurrently.
+- Parser: a small purpose-built Prometheus text parser for the two
+  counter names only. Ignore `# HELP`/`# TYPE` lines and any other series;
+  a malformed or missing counter means "no sample for this model this
+  tick", not an error. No Prometheus client dependency is added.
+- The running average, per `(engine, id)`, weights generation by time:
+
+  ```
+  average = total_generated_tokens / total_generation_seconds
+  ```
+
+  Completed-request counters supply tokens and generation time. Consecutive
+  active-slot samples provide provisional token and elapsed-time totals so
+  the average appears before a request finishes. When completed counters
+  advance, they replace provisional totals rather than double-counting them.
+  With concurrent requests, provisional work may be temporarily excluded
+  when another request finishes; completed counters restore it on completion.
+  Idle time is excluded. Models without any measurements show nothing.
+- Cache the latest snapshot in memory, cleared on stop and engine generation
+  change. A model that disappears from the loaded set loses its baselines,
+  but its accumulated totals and average remain in the snapshot.
+
+
+### HTTP surface
+
+New handler in `httpserver.go`, registered on both muxes exactly like
+`modelsPath`: `loopbackOnly` on the plain side, `requirePinnedPeer` on the
+mTLS side. No new port, firewall rule, or discovery service key.
+
+```
+GET /v1/llamacpp-metrics
+-> 200 {"engine":"llamacpp","supported":true,"sampledAt":"<RFC3339>",
+        "models":[{"id":"ggml-org/gemma-3-1b-it-GGUF:Q4_K_M","tokensPerSecond":42.5}]}
+```
+
+- `supported: false` when `/metrics` returns `501`, so
+  the UI can distinguish "metrics not enabled on this engine" from
+  "metrics enabled, nothing loaded".
+- `sampledAt` is the engine-manager's scrape time. `tokensPerSecond` is
+  omitted until a valid measurement exists.
+- Only `id` and `tokensPerSecond` are carried. No paths, file names, or
+  other series leave the node.
+
+### Transport
+
+Following the `discovery:node-telemetry` precedent, but kept off the node
+directory so frequent updates never churn `discovery:node-updated`:
+
+- `services/shared/noderec`: new notification
+  `NotifyLlamaMetrics = "discovery:llama-metrics"` with payload
+  `{ hostUuid, sampledAt, supported, models: [{ id, tokensPerSecond }] }`.
+- `nvpair-node-scanner`: a dedicated 1 s fetch loop hitting the
+  engine-manager port, reusing the
+  pinned-mTLS client pool and `askRemembered` host memory from
+  `refreshNodeModels`. Local node uses loopback. Failures keep the
+  last-good sample; `forget()` drops the cache entry on eviction or
+  endpoint change.
+- `nvpair-ui-broker`: a display-only cache analogous to `telemetryCache`
+  but with **no scheduler fan-out** and no `verifiedSource` gating beyond
+  what the scanner already enforces. Samples older than 10 seconds are
+  treated as stale and dropped from the projection. The broker relays
+  fresh samples to desktop/TUI subscribers as `engine:llamacpp-metrics`.
+  Nothing here touches `schedulingSnapshot`, proxy presence, or workload
+  state.
+- Desktop: `ModularSupervisor` handles the notification into
+  `ModularBridgeState`; a new push channel in
+  `desktop/src/shared/types/ws-channels.ts` and a store keyed by
+  `nodeId -> id -> tokensPerSecond` (extending `metrics.store` or a new
+  `llamacpp-metrics.store.ts`, decided at implementation time). The store
+  drops entries when a node's `supported` flips to false or on resync.
+  `ModelSection` renders the value next to llama.cpp model rows,
+  using the router-reported id as the join key — the same
+  id `loadedByEngine` already uses. No value, no scheduler input, no
+  renderer-side derivation: the desktop displays what the backend
+  computed.
+
+### Security and privacy
+
+- Only counters and timings are relayed over the pinned-peer mTLS channel.
+  Slot responses can contain prompts in debug configurations; PAIR reads
+  only slot identity and counts and never logs or forwards response bodies.
+- Log operational metadata only (engine, model id, node id, status codes),
+  never response bodies — consistent with the inference-logging rules.
+
+
+## Component changes
+
+| Component | Change |
+| --- | --- |
+| `services/nvpair-engine-manager/manifests/llamacpp.json` | Add `--metrics` to `runtime.args` and `editable_launch.fixed_args`. |
+| `services/nvpair-engine-manager` (launch/settings) | One-time migration of saved launch texts missing the flag. |
+| `services/nvpair-engine-manager/llamacppmetrics.go` (new) | Poller, Prometheus counter parser, delta computation, in-memory cache. |
+| `services/nvpair-engine-manager/httpserver.go` | `GET /v1/llamacpp-metrics` on both muxes. |
+| `services/shared/noderec` | `NotifyLlamaMetrics` notification type. |
+| `services/nvpair-node-scanner/daemon.go` | 1 s fetch loop for `/v1/llamacpp-metrics`, last-good, `forget()` handling. |
+| `services/nvpair-ui-broker` | Display-only cache + `engine:llamacpp-metrics` relay; no scheduler involvement. |
+| `desktop/src/electron/service-bridge`, `desktop/src/shared/types`, `desktop/src/ui` | Push channel, store, `ModelSection` display. |
+| `services/nvpair-tui` | Phase 2: show tok/s in node detail. Desktop first. |
+| Docs / contracts | This design doc; engine-manager `spec.md` and `README.md`; `desktop/docs/services-backend.md` and `services-parity.md`; regenerate `services-api.md` via `npm run service-contracts:write` if a JSON-RPC surface changes (the new HTTP route does not; the push notification does). |
+| Release intent | PR `pair-release-intent:v1` bumps: `services`, `nvpair-engine-manager`, `nvpair-node-scanner`, `nvpair-ui-broker` (patch); no bump for proxy/scheduler. |
+
+## Testing
+
+- **Parser unit tests**: valid exposition text; comments/labels/other
+  series ignored; missing counter; non-numeric value; truncated body.
+- **Delta unit tests**: active slot samples, completed-counter rates,
+  counter resets, task changes, and retained idle measurements.
+- **Identity tests**: ids with `/` and `:` are URL-escaped correctly;
+  renamed-folder fixture — fake `/models` reporting a renamed id and fake
+  `/metrics` keyed by that id — proves speed attaches to the reported id,
+  never to any path; two fake nodes reporting the same id keep separate
+  series.
+- **HTTP tests**: loopback accepted, non-loopback plaintext refused,
+  unpinned peer refused; `501` from the engine maps to
+  `supported: false`.
+- **Integration**: `services/tests` fake-engine scenario with a
+  `--metrics`-capable stub; a three-node same-model scenario asserting
+  independent per-node speeds.
+- **Desktop unit tests**: delayed updates retain speed, unsupported entries
+  are removed, and an unloaded model row retains its measured speed.
+- **Launch migration tests**: pre-change saved launch texts, texts already
+  containing `--metrics`, and custom-argument texts.
+
+## Rollout and mixed versions
+
+- The endpoint is additive and `omitempty`-friendly: older peers simply
+  never send `discovery:llama-metrics`, and the UI renders no speed for
+  them. No cluster-wide version gate.
+- Nodes running llama.cpp started before the manifest change (or adopted
+  external servers) report `supported: false` until restarted under the
+  new manifest. That is expected and must not be treated as an error.
+- No persistence, migration of model data, or on-disk format changes.
+
+## Open questions
+
+1. Measure the 1 s poll cost on a loaded DGX Spark / Apple Silicon node.
+2. Prompt-processing speed is deliberately out of scope for v1. The
+   parser and wire shape are structured so it can be added as a second
+   field later without a shape change.

@@ -291,6 +291,13 @@ engine-manager endpoint changes or disappears. An available replacement endpoint
 triggers a refresh. Temporary failures at an unchanged source retain its last
 successful inventory.
 
+The scanner also fetches each node's llama.cpp generation speeds from the
+same endpoint family (`GET /v1/llamacpp-metrics`) every second and the
+broker relays them as `engine:llamacpp-metrics` for display only. The speeds
+are keyed by node and by the router-reported model id, are never fed to the
+scheduler, and retain the running average while the engine runs. The
+renderer clears its cache when it resynchronizes with the broker.
+
 ### When the backend drops a node
 
 Scanner scans mDNS every five seconds and expires a discovery after twelve

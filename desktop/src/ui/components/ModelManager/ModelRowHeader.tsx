@@ -11,6 +11,7 @@ export function ModelRowHeader({
     modelName,
     formattedName,
     isLoaded,
+    tokensPerSecond,
     disabled,
     actionItems,
     actionDd,
@@ -19,6 +20,8 @@ export function ModelRowHeader({
     modelName: string
     formattedName: string
     isLoaded: boolean
+    /** Average generation speed for this llama.cpp model. */
+    tokensPerSecond?: number
     disabled: boolean
     actionItems: { id: string; children: string; disabled?: boolean; danger?: boolean }[]
     actionDd: ModelRowDropdownControl
@@ -50,6 +53,15 @@ export function ModelRowHeader({
                 <Text kind="body/bold/sm" className="truncate min-w-0" title={modelName}>
                     {formattedName}
                 </Text>
+                {tokensPerSecond !== undefined && (
+                    <Text
+                        kind="body/regular/sm"
+                        className="text-subtle-color shrink-0"
+                        title="Average generation speed while the engine is running"
+                    >
+                        {Math.round(tokensPerSecond)} avg tok/s
+                    </Text>
+                )}
             </Flex>
 
             {actionItems.length > 0 && (

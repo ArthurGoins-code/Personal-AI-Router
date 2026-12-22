@@ -40,7 +40,7 @@ import type {
 import type { AppInitialSnapshot, ClusterInitialSnapshot } from '@/shared/types/bootstrap'
 import type { ServiceError } from '@/shared/types/errors'
 import type { NodeItem } from '@/shared/types/nodes'
-import type { NodeItemMetrics } from '@/shared/types/metrics'
+import type { LlamaCppMetricsUpdate, NodeItemMetrics } from '@/shared/types/metrics'
 import type { Workload } from '@/shared/types/workloads'
 import type {
     AvailableNode,
@@ -140,6 +140,8 @@ export interface WsPushChannelMap {
 
     // Metrics
     'metrics:update': NodeItemMetrics
+    /** llama.cpp generation speeds for one node (display-only). */
+    'llamacpp-metrics:update': LlamaCppMetricsUpdate
 
     // Workloads. Removal carries the origin node (`originatedFrom`) because
     // workload ids are a per-node proxy counter (the catalog is keyed by the

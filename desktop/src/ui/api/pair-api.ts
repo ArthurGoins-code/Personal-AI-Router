@@ -11,7 +11,7 @@ import type {
 } from '@/shared/types/cluster'
 import type { NodeItem } from '@/shared/types/nodes'
 import type { ServiceError } from '@/shared/types/errors'
-import type { NodeItemMetrics } from '@/shared/types/metrics'
+import type { LlamaCppMetricsUpdate, NodeItemMetrics } from '@/shared/types/metrics'
 import type { Workload } from '@/shared/types/workloads'
 import type { AppInitialSnapshot, ClusterInitialSnapshot } from '@/shared/types/bootstrap'
 
@@ -104,6 +104,11 @@ export interface IMetricsApi {
     onUpdate(callback: (metrics: NodeItemMetrics) => void): () => void
 }
 
+export interface ILlamaCppMetricsApi {
+    /** Periodic llama.cpp generation speeds for a node (display-only). */
+    onUpdate(callback: (metrics: LlamaCppMetricsUpdate) => void): () => void
+}
+
 // ---------------------------------------------------------------------------
 // Composite API
 // ---------------------------------------------------------------------------
@@ -122,6 +127,7 @@ export interface IPairApi {
     workloads: IWorkloadsApi
     errors: IErrorsApi
     metrics: IMetricsApi
+    llamacppMetrics: ILlamaCppMetricsApi
 }
 
 // ---------------------------------------------------------------------------
@@ -183,6 +189,9 @@ export function createPairApi(transport: ServiceTransport): IPairApi {
         },
         metrics: {
             onUpdate: cb => transport.subscribePush('metrics:update', cb)
+        },
+        llamacppMetrics: {
+            onUpdate: cb => transport.subscribePush('llamacpp-metrics:update', cb)
         }
     }
 }

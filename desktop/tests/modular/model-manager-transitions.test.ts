@@ -15,6 +15,7 @@ import type { ModelHubModal } from '@/ui/components/ModelHub/ModelHubModal'
 import { ModelManager } from '@/ui/components/ModelManager/ModelManager'
 import { useEngineProgressStore } from '@/ui/stores/engine-progress.store'
 import { usePendingActionsStore } from '@/ui/stores/pending-actions.store'
+import { useLlamaCppMetricsStore } from '@/ui/stores/llamacpp-metrics.store'
 
 // Keep React state and the model components real. Replace library presentation
 // and network-backed dialogs with native controls so assertions cover the
@@ -123,6 +124,7 @@ afterEach(async () => {
     host.remove()
     useEngineProgressStore.setState({ progress: new Map() })
     usePendingActionsStore.setState({ pending: new Map() })
+    useLlamaCppMetricsStore.getState().clearAll()
     Reflect.deleteProperty(window, 'pairApi')
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT')
 })
@@ -183,6 +185,21 @@ function button(label: string): HTMLButtonElement {
 async function click(label: string) {
     await act(() => button(label).click())
 }
+
+it('shows the last llama.cpp speed after a model is unloaded while the engine runs', async () => {
+    useLlamaCppMetricsStore.setState({
+        byNode: new Map([['test-node', { byModelId: new Map([['org/cached-model', 42]]) }]])
+    })
+
+    await render('llama-cpp', 'running', 'loaded')
+    expect(host.textContent).toContain('42 avg tok/s')
+
+    await render('llama-cpp', 'running', 'idle')
+    expect(host.textContent).toContain('42 avg tok/s')
+
+    await render('llama-cpp', 'stopped', 'idle')
+    expect(host.textContent).not.toContain('42 avg tok/s')
+})
 
 describe.each(EngineTypes)('%s model lifecycle controls', engine => {
     it.each<EngineProcessStatus>(['stopped', 'stopping'])(

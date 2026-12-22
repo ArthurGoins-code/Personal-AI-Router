@@ -373,6 +373,8 @@ expires or a status check cannot complete, allowing other devices to keep their
 previous model lists. Individual model-list fetch failures can still produce a
 successful response containing results from other engines.
 
+`GET /v1/llamacpp-metrics` returns `{ engine: "llamacpp", supported, sampledAt, models: [{ id, tokensPerSecond? }] }` — the running average generation speed per llama.cpp model, weighted by generation time. Active slot counters provide a provisional reading during generation; `/metrics` counters provide completed-request totals. The average remains available after unloading and includes later generation until the engine stops or restarts. `supported` is `false` when the engine was started without `--metrics`. The value is display-only; see [the metrics design doc](../../docs/llamacpp-metrics.mdx).
+
 `EngineStatus` = `{ engine, display_name, installed, running, starting?, healthy, port, update?, updateCheckFailure? }`.
 A failed update check keeps the last confirmed offer. `updateCheckFailure` includes a reason (`github-rate-limit` or `check-failed`), the last successful check time for this installation in this session when known, and the scheduled retry time when enabled. See [the status contract](spec.md#6-inputs-and-outputs) for field names and units.
 `starting` is true while a start launches the engine and waits for it to be

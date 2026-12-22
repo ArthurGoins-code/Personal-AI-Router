@@ -11,6 +11,7 @@ import { ModelExpiry } from '@/shared/types/engines'
 import { ConfirmModal } from '@/ui/components/ConfirmModal'
 import { ModelHubModal } from '@/ui/components/ModelHub/ModelHubModal'
 import { useEngineProgressStore } from '@/ui/stores/engine-progress.store'
+import { useLlamaCppMetricsStore } from '@/ui/stores/llamacpp-metrics.store'
 import { usePendingActionsStore } from '@/ui/stores/pending-actions.store'
 import { isEnginePullInProgress } from '@/shared/utils/engine-progress'
 
@@ -21,6 +22,12 @@ import type { IncomingSyncRow } from '@/ui/types/model-manager'
 import type { ModelEntry } from '@/ui/types/model-hub'
 
 export function ModelManager({ backend, nodeId }: { backend: BackendInfo; nodeId: string }) {
+    // Subscribes to this node's speeds so a new sample re-renders the rows;
+    // the lookup itself is keyed by the router-reported model id.
+    const nodeSpeeds = useLlamaCppMetricsStore(state => state.byNode.get(nodeId))
+    const speedFor = (modelId: string): number | undefined => {
+        return nodeSpeeds?.byModelId.get(modelId)
+    }
     const [openModelHubModal, setOpenModelHubModal] = useState(false)
     const [modelPendingDelete, setModelPendingDelete] = useState<string | null>(null)
     const canManageModels =
@@ -266,6 +273,11 @@ export function ModelManager({ backend, nodeId }: { backend: BackendInfo; nodeId
                                     model={model}
                                     isRunning={canManageModels}
                                     capabilities={caps}
+                                    tokensPerSecond={
+                                        backend.type === 'llama-cpp' && canManageModels
+                                            ? speedFor(model.name)
+                                            : undefined
+                                    }
                                     progress={getProgress(nodeId, backend.type, 'pull', model.name)}
                                     pendingAction={usePendingActionsStore
                                         .getState()

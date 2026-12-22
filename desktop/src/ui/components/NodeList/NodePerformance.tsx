@@ -6,9 +6,11 @@ import { Flex, Stack, Text } from '@nvidia/foundations-react-core'
 import SvgLineChart, { type MetricDataset } from '@/ui/components/SvgLineChart'
 import type { NodeItem } from '@/shared/types/nodes'
 import { useMetricsStore } from '@/ui/stores/metrics.store'
-import { getGpuColor, getVramColor } from '@/ui/utils/colors'
+import { getGpuColor, getPowerColor, getTemperatureColor, getVramColor } from '@/ui/utils/colors'
 import { formatBytes } from '@/ui/utils/formatters'
 import { CHART_COLORS } from '@/ui/constants/colors'
+
+const GPU_TEMPERATURE_MAX_C = 85
 
 export default function NodePerformance({
     node,
@@ -75,8 +77,34 @@ export default function NodePerformance({
             })
         })
 
+        nodeMetrics.gpuTemperature.forEach(gpu => {
+            const index = node.topology.gpus.findIndex(item => item.id === gpu.id)
+            if (index < 0) return
+            result.push({
+                data: gpu.data,
+                label: gpuCount > 1 ? `Temperature ${index}` : 'Temperature',
+                color: getTemperatureColor(index),
+                key: `temperature-${gpu.id}`,
+                yAxisMax: GPU_TEMPERATURE_MAX_C,
+                alignRight: true
+            })
+        })
+
+        nodeMetrics.gpuPower.forEach(gpu => {
+            const index = node.topology.gpus.findIndex(item => item.id === gpu.id)
+            if (index < 0 || gpu.maxValue === undefined) return
+            result.push({
+                data: gpu.data,
+                label: gpuCount > 1 ? `Power ${index}` : 'Power',
+                color: getPowerColor(index),
+                key: `power-${gpu.id}`,
+                yAxisMax: gpu.maxValue,
+                alignRight: true
+            })
+        })
+
         return result
-    }, [nodeMetrics])
+    }, [nodeMetrics, node.topology.gpus])
 
     const hardwareInfo = useMemo(() => {
         const totalStorage = node.topology.storage.reduce(
@@ -97,6 +125,10 @@ export default function NodePerformance({
             gpus: node.topology.gpus.map((gpu, index) => {
                 const gpuUtilData = nodeMetrics?.gpuUtilization[index]
                 const gpuVramData = nodeMetrics?.gpuVramUsage[index]
+                const gpuTemperatureData = nodeMetrics?.gpuTemperature.find(
+                    entry => entry.id === gpu.id
+                )
+                const gpuPowerData = nodeMetrics?.gpuPower.find(entry => entry.id === gpu.id)
 
                 return {
                     id: gpu.id,
@@ -105,6 +137,11 @@ export default function NodePerformance({
                     vramFormatted: formatBytes(gpu.vramTotal, 1),
                     utilization: gpuUtilData ? getLatestValue(gpuUtilData.data) : 0,
                     vramUsage: gpuVramData ? getLatestValue(gpuVramData.data) : 0,
+                    temperature: gpuTemperatureData?.data.at(-1)?.value,
+                    temperatureColor: getTemperatureColor(index),
+                    power: gpuPowerData?.data.at(-1)?.value,
+                    powerMax: gpuPowerData?.maxValue,
+                    powerColor: getPowerColor(index),
                     color: getGpuColor(index),
                     vramColor: getVramColor(index)
                 }
@@ -150,7 +187,9 @@ export default function NodePerformance({
                     const isGpuSelected =
                         selectedMetric === undefined ||
                         selectedMetric === `gpu-${gpu.id}` ||
-                        selectedMetric === `vram-${gpu.id}`
+                        selectedMetric === `vram-${gpu.id}` ||
+                        selectedMetric === `temperature-${gpu.id}` ||
+                        selectedMetric === `power-${gpu.id}`
 
                     return (
                         <Stack gap="0" key={gpu.id}>
@@ -246,6 +285,95 @@ export default function NodePerformance({
                                         </Text>
                                     </Flex>
                                 </Flex>
+                                {gpu.temperature !== undefined && (
+                                    <Flex
+                                        align="center"
+                                        gap="2"
+                                        className="cursor-pointer"
+                                        onClick={() => handleLegendClick(`temperature-${gpu.id}`)}
+                                    >
+                                        <div
+                                            className="w-3 h-3 min-w-3 min-h-3 max-w-3 max-h-3 rounded-full transition-opacity"
+                                            style={{
+                                                backgroundColor: `${gpu.temperatureColor}BF`,
+                                                border: `2px solid ${gpu.temperatureColor}`,
+                                                marginTop: '1px',
+                                                opacity:
+                                                    selectedMetric === undefined ||
+                                                    selectedMetric === `temperature-${gpu.id}`
+                                                        ? 1
+                                                        : 0.3
+                                            }}
+                                        />
+                                        <Flex
+                                            align="center"
+                                            gap="2"
+                                            className="transition-opacity"
+                                            style={{
+                                                opacity:
+                                                    selectedMetric === undefined ||
+                                                    selectedMetric === `temperature-${gpu.id}`
+                                                        ? 1
+                                                        : 0.5
+                                            }}
+                                        >
+                                            <Text kind="body/regular/sm">Temperature</Text>
+                                            <Text kind="body/regular/sm">{gpu.temperature}°C</Text>
+                                        </Flex>
+                                    </Flex>
+                                )}
+                                {gpu.power !== undefined && (
+                                    <Flex
+                                        align="center"
+                                        gap="2"
+                                        className={
+                                            gpu.powerMax === undefined ? '' : 'cursor-pointer'
+                                        }
+                                        onClick={
+                                            gpu.powerMax === undefined
+                                                ? undefined
+                                                : () => handleLegendClick(`power-${gpu.id}`)
+                                        }
+                                        title={
+                                            gpu.powerMax === undefined
+                                                ? 'Graph unavailable: maximum GPU power limit not reported'
+                                                : undefined
+                                        }
+                                    >
+                                        {gpu.powerMax !== undefined && (
+                                            <div
+                                                className="w-3 h-3 min-w-3 min-h-3 max-w-3 max-h-3 rounded-full transition-opacity"
+                                                style={{
+                                                    backgroundColor: `${gpu.powerColor}BF`,
+                                                    border: `2px solid ${gpu.powerColor}`,
+                                                    marginTop: '1px',
+                                                    opacity:
+                                                        selectedMetric === undefined ||
+                                                        selectedMetric === `power-${gpu.id}`
+                                                            ? 1
+                                                            : 0.3
+                                                }}
+                                            />
+                                        )}
+                                        <Flex
+                                            align="center"
+                                            gap="2"
+                                            className="transition-opacity"
+                                            style={{
+                                                opacity:
+                                                    selectedMetric === undefined ||
+                                                    selectedMetric === `power-${gpu.id}`
+                                                        ? 1
+                                                        : 0.5
+                                            }}
+                                        >
+                                            <Text kind="body/regular/sm">Power</Text>
+                                            <Text kind="body/regular/sm">
+                                                {Number(gpu.power.toFixed(1))} W
+                                            </Text>
+                                        </Flex>
+                                    </Flex>
+                                )}
                             </Stack>
                         </Stack>
                     )

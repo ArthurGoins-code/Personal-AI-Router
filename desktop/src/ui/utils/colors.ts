@@ -3,7 +3,13 @@
 
 import { WorkloadState } from '@/shared/types/workloads'
 import { BadgeColor } from '@/ui/types/types'
-import { GPU_COLOR_PALETTE, VRAM_COLOR_PALETTE, WORKLOAD_COLOR_MAP } from '@/ui/constants/colors'
+import {
+    GPU_COLOR_PALETTE,
+    POWER_COLOR_PALETTE,
+    TEMPERATURE_COLOR_PALETTE,
+    VRAM_COLOR_PALETTE,
+    WORKLOAD_COLOR_MAP
+} from '@/ui/constants/colors'
 
 export function getWorkloadStateColor(state: WorkloadState): BadgeColor {
     switch (state) {
@@ -56,4 +62,12 @@ export function getGpuColor(index: number): string {
  */
 export function getVramColor(index: number): string {
     return VRAM_COLOR_PALETTE[index % VRAM_COLOR_PALETTE.length]
+}
+
+export function getTemperatureColor(index: number): string {
+    return TEMPERATURE_COLOR_PALETTE[index % TEMPERATURE_COLOR_PALETTE.length]
+}
+
+export function getPowerColor(index: number): string {
+    return POWER_COLOR_PALETTE[index % POWER_COLOR_PALETTE.length]
 }

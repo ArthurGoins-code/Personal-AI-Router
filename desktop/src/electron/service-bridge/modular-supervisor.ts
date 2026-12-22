@@ -17,6 +17,7 @@ import { EnginesListingModelsWhenStopped } from '@/shared/constants/engines'
 import { createStructuredLogger } from '@/shared/utils/log'
 import getErrorString from '@/shared/utils/get-error-string'
 import { currentPlatform } from '@/shared/utils/platform'
+import type { LlamaCppModelSpeed } from '@/shared/types/metrics'
 import { engineProgressKey } from '@/shared/utils/engine-progress'
 import { remoteEngineErrorId } from '@/shared/utils/remote-engine-error'
 import {
@@ -1583,6 +1584,38 @@ class ModularSupervisor {
         if (notification.method === 'engine:remote-update-notices-changed') {
             const nodeId = stringValue(objectValue(notification.params)?.nodeId)
             if (nodeId) void this.refreshRemoteEngineStatus(nodeId)
+            return
+        }
+        if (notification.method === 'engine:llamacpp-metrics') {
+            // Display-only generation speeds, relayed verbatim by the broker.
+            // Parse strictly and drop malformed frames; the store ages
+            // samples out, so a missed frame never leaves a stale value.
+            try {
+                const params = objectValue(notification.params)
+                const hostUuid = stringValue(params?.hostUuid)
+                const sampledAt = stringValue(params?.sampledAt)
+                if (hostUuid && sampledAt && Array.isArray(params?.models)) {
+                    const models: LlamaCppModelSpeed[] = []
+                    for (const model of params.models) {
+                        const row = objectValue(model)
+                        if (!row || typeof row.id !== 'string') continue
+                        models.push({
+                            id: row.id,
+                            ...(typeof row.tokensPerSecond === 'number'
+                                ? { tokensPerSecond: row.tokensPerSecond }
+                                : {})
+                        })
+                    }
+                    emitBridgePush('llamacpp-metrics:update', {
+                        hostUuid,
+                        sampledAt,
+                        supported: booleanValue(params?.supported),
+                        models
+                    })
+                }
+            } catch {
+                /* Unsupported peer version. */
+            }
             return
         }
         if (notification.method === 'engine:settings-changed') {

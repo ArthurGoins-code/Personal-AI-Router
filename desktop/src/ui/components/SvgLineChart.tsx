@@ -9,6 +9,8 @@ export interface MetricDataset {
     label: string
     color: string
     key: string
+    yAxisMax?: number
+    alignRight?: boolean
 }
 
 interface SvgLineChartProps {
@@ -103,8 +105,15 @@ function SvgLineChart({
                     : 0
 
             const pts = recent.map((p, i) => ({
-                x: PADDING + i * step,
-                y: PADDING + chartH - (Math.min(p.value ?? 0, yAxisMax) / yAxisMax) * chartH
+                x: ds.alignRight
+                    ? PADDING + (maxDataPoints - recent.length + i) * xStep
+                    : PADDING + i * step,
+                y:
+                    PADDING +
+                    chartH -
+                    (Math.max(0, Math.min(p.value, ds.yAxisMax ?? yAxisMax)) /
+                        (ds.yAxisMax ?? yAxisMax)) *
+                        chartH
             }))
 
             if (pts.length === 0) return { key: ds.key, color: ds.color, line: '', fill: '' }
@@ -133,7 +142,7 @@ function SvgLineChart({
             >
                 <defs>
                     <clipPath id={clipId}>
-                        <rect x={PADDING} y={0} width={chartW} height={size.h} />
+                        <rect x={PADDING} y={PADDING} width={chartW} height={chartH} />
                     </clipPath>
                     {paths.map(p => (
                         <linearGradient

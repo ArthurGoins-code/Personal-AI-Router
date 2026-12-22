@@ -31,6 +31,7 @@ function ModelRowInner({
     capabilities,
     progress,
     pendingAction,
+    tokensPerSecond,
     displayName,
     onAction,
     onExpiryChange
@@ -94,6 +95,7 @@ function ModelRowInner({
                     modelName={model.name}
                     formattedName={formattedName}
                     isLoaded={isLoaded}
+                    tokensPerSecond={tokensPerSecond}
                     disabled={!isRunning}
                     actionItems={actionItems}
                     actionDd={actionDd}

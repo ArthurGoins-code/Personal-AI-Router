@@ -23,6 +23,11 @@ import (
 // alongside it under /v1.
 const modelsPath = "/v1/models"
 
+// llamaMetricsPath is the LAN endpoint a peer's discovery daemon fetches for
+// llama.cpp generation speeds. Like modelsPath it is loopback plaintext for
+// self and pinned-peer mTLS for peers.
+const llamaMetricsPath = "/v1/llamacpp-metrics"
+
 // serveHTTP runs engine-manager's model-list surface (the em service) on
 // 0.0.0.0:port until ctx is cancelled, backed by exec.Models. The model list
 // moved off the mDNS TXT record (which couldn't hold an unbounded list) onto
@@ -51,10 +56,14 @@ func serveHTTP(ctx context.Context, port int, exec *Executor, mesh *clustertrust
 	addr := net.JoinHostPort("0.0.0.0", strconv.Itoa(port))
 	models := modelsHandler(exec)
 
+	metrics := llamaMetricsHandler(exec)
+
 	plainMux := http.NewServeMux()
 	plainMux.Handle(modelsPath, loopbackOnly(models))
+	plainMux.Handle(llamaMetricsPath, loopbackOnly(metrics))
 	tlsMux := http.NewServeMux()
 	tlsMux.Handle(modelsPath, requirePinnedPeer(mesh, models))
+	tlsMux.Handle(llamaMetricsPath, requirePinnedPeer(mesh, metrics))
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {

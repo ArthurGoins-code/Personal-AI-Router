@@ -39,8 +39,6 @@ export const CHART_COLORS = {
     // Memory Usage - Purple
     // MEMORY: '#9C27B0',
     MEMORY: '#b62475'
-    // Temperature - Google red
-    // TEMPERATURE: '#EA4335'
 } as const
 
 /**
@@ -59,3 +57,6 @@ export const VRAM_COLOR_PALETTE = [
     '#6327ff', // VRAM1 - Teal
     '#c21e1e' // VRAM4 - Dark Red
 ] as const
+
+export const TEMPERATURE_COLOR_PALETTE = ['#EA4335', '#ff9b56', '#f5cb5c', '#ff8181'] as const
+export const POWER_COLOR_PALETTE = ['#16a6b6', '#a2c94a', '#db72bd', '#8f96d4'] as const

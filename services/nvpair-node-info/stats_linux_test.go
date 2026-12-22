@@ -8,6 +8,7 @@ package main
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -208,6 +209,38 @@ func TestParseNvidiaDynamic_ExtractsGPUUsage(t *testing.T) {
 			require.Equal(t, c.wantSamples, samples, "parseNvidiaDynamic() samples (%v)", samples)
 		})
 	}
+}
+
+func TestParseNvidiaDynamic_ReportsAvailableTemperatures(t *testing.T) {
+	got, samples := parseNvidiaDynamic("GPU-hot, 45, 1024, 91\nGPU-zero, 0, [N/A], 0\nGPU-na, 20, 10, [N/A]\n")
+
+	assert.Equal(t, 3, samples)
+	require.NotNil(t, got["GPU-hot"].TemperatureCelsius)
+	assert.Equal(t, uint32(91), *got["GPU-hot"].TemperatureCelsius)
+	require.NotNil(t, got["GPU-zero"].TemperatureCelsius)
+	assert.Zero(t, *got["GPU-zero"].TemperatureCelsius)
+	assert.Nil(t, got["GPU-na"].TemperatureCelsius)
+}
+
+func TestParseNvidiaDynamic_ReportsValidPowerReadings(t *testing.T) {
+	got, samples := parseNvidiaDynamic(
+		"GPU-a, 45, 1024, 75, 182.35, 300.00\n" +
+			"GPU-b, 0, 0, 40, 0, [N/A]\n" +
+			"GPU-c, 10, 0, 40, NaN, 0\n" +
+			"GPU-d, 10, 0, 40, -1, +Inf\n",
+	)
+	assert.Equal(t, 4, samples)
+	require.NotNil(t, got["GPU-a"].PowerWatts)
+	require.NotNil(t, got["GPU-a"].MaxPowerWatts)
+	assert.Equal(t, 182.35, *got["GPU-a"].PowerWatts)
+	assert.Equal(t, 300.0, *got["GPU-a"].MaxPowerWatts)
+	require.NotNil(t, got["GPU-b"].PowerWatts)
+	assert.Zero(t, *got["GPU-b"].PowerWatts)
+	assert.Nil(t, got["GPU-b"].MaxPowerWatts)
+	assert.Nil(t, got["GPU-c"].PowerWatts)
+	assert.Nil(t, got["GPU-c"].MaxPowerWatts)
+	assert.Nil(t, got["GPU-d"].PowerWatts)
+	assert.Nil(t, got["GPU-d"].MaxPowerWatts)
 }
 
 // TestIsNvidiaSmiNA pins recognition of nvidia-smi not-applicable sentinels.

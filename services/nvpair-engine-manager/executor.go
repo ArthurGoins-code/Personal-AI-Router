@@ -201,6 +201,16 @@ type Executor struct {
 	// engine:models-changed on change. 0 disables it. Overridable via
 	// --loaded-poll-interval.
 	loadedPollInterval time.Duration
+	// llamaMu guards the llama.cpp generation-speed poller's in-memory
+	// baselines and cached snapshot (llamacppmetrics.go). Only the
+	// llamacpp engine has a /metrics surface; the state is per-node and
+	// keyed by router-reported model id.
+	llamaMu       sync.Mutex
+	llamaAverages map[string]*llamaAverage
+	llamaGen      int64
+	llamaPort     int
+	llamaSnap     llamaMetricsWire
+	llamaSeen     bool
 	// loadedPoke lets an explicit action (load/unload/pull/…) request an
 	// immediate out-of-cycle loaded-set check instead of waiting for the next
 	// tick. Buffered depth 1: a coalesced signal is enough.

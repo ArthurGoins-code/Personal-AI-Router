@@ -12,9 +12,15 @@ interface GpuMetricsHistory {
     data: PerformanceMetric[]
 }
 
+interface GpuPowerHistory extends GpuMetricsHistory {
+    maxValue?: number
+}
+
 export interface NodeMetricsHistory {
     gpuUtilization: GpuMetricsHistory[]
     gpuVramUsage: GpuMetricsHistory[]
+    gpuTemperature: GpuMetricsHistory[]
+    gpuPower: GpuPowerHistory[]
     cpuUtilization: PerformanceMetric[]
     memoryUsage: PerformanceMetric[]
 }
@@ -77,6 +83,8 @@ export const useMetricsStore = create<MetricsStore>((set, get) => ({
                             id: gpu.id,
                             data: createPrefill(ts)
                         })),
+                        gpuTemperature: [],
+                        gpuPower: [],
                         cpuUtilization: createPrefill(ts),
                         memoryUsage: createPrefill(ts)
                     }
@@ -103,6 +111,33 @@ export const useMetricsStore = create<MetricsStore>((set, get) => ({
                         entry = { id: gpu.id, data: [] }
                         history.gpuVramUsage.push(entry)
                     }
+                    pushMetric(entry.data, gpu.value, ts)
+                }
+
+                const temperatures = metrics.current.gpuTemperature ?? []
+                history.gpuTemperature = history.gpuTemperature.filter(entry =>
+                    temperatures.some(gpu => gpu.id === entry.id)
+                )
+                for (const gpu of temperatures) {
+                    let entry = history.gpuTemperature.find(h => h.id === gpu.id)
+                    if (!entry) {
+                        entry = { id: gpu.id, data: [] }
+                        history.gpuTemperature.push(entry)
+                    }
+                    pushMetric(entry.data, gpu.value, ts)
+                }
+
+                const powers = metrics.current.gpuPower ?? []
+                history.gpuPower = history.gpuPower.filter(entry =>
+                    powers.some(gpu => gpu.id === entry.id)
+                )
+                for (const gpu of powers) {
+                    let entry = history.gpuPower.find(h => h.id === gpu.id)
+                    if (!entry) {
+                        entry = { id: gpu.id, data: [] }
+                        history.gpuPower.push(entry)
+                    }
+                    entry.maxValue = gpu.maxValue
                     pushMetric(entry.data, gpu.value, ts)
                 }
 

@@ -336,11 +336,13 @@ func TestBroker_DeliversManualPreviewWithoutTrustingPublicIdentity(t *testing.T)
 	if err != nil {
 		t.Skipf("hardware preview port unavailable: %v", err)
 	}
+	power, maximum := 120.5, 300.0
+	gpu := noderec.GPUInfo{Name: "preview GPU", PowerWatts: &power, MaxPowerWatts: &maximum}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal := "unverified-claim"
 		assert.NoError(t, json.NewEncoder(w).Encode(noderec.NodeInfo{
 			HostUUID: principal, ClusterUUID: &principal,
-			GPUs: []noderec.GPUInfo{{Name: "preview GPU"}},
+			GPUs: []noderec.GPUInfo{gpu},
 		}))
 	})}
 	t.Cleanup(func() { assert.NoError(t, server.Close()) })
@@ -376,7 +378,7 @@ func TestBroker_DeliversManualPreviewWithoutTrustingPublicIdentity(t *testing.T)
 				assert.Empty(t, node.Info.HostUUID)
 				assert.Nil(t, node.Info.ClusterUUID)
 
-				assert.Equal(t, []noderec.GPUInfo{{Name: "preview GPU"}}, node.Info.GPUs)
+				assert.Equal(t, []noderec.GPUInfo{gpu}, node.Info.GPUs)
 				assert.Positive(t, node.Info.ObservedAt)
 				return
 			}

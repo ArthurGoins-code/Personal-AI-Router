@@ -336,10 +336,22 @@ func (e *Executor) previewLaunchLocked(st *engineState, request settings.Request
 	// Compatibility for journals created by the earlier full-command editor.
 	// New requests contain arguments only; no executable is editable.
 	if request.Format == "pair-launch-v1" {
-		if len(tokens) < 1+len(policy.FixedArgs) || tokens[0] != base.Bin || !slices.Equal(tokens[1:1+len(policy.FixedArgs)], policy.FixedArgs) {
-			return fail("The saved command does not match this engine's startup command.")
+		// A full-command journal written before a trailing fixed flag was
+		// added (llama.cpp's --metrics) still names the same startup
+		// command minus that flag. Accept it by stripping the shorter
+		// prefix; the flag is re-added by launchArguments on every launch,
+		// and the next preview rewrites the saved text in the current form.
+		if len(tokens) < 1+len(policy.FixedArgs) || tokens[0] != base.Bin ||
+			!slices.Equal(tokens[1:1+len(policy.FixedArgs)], policy.FixedArgs) {
+			if tokens[0] != base.Bin || len(policy.FixedArgs) < 2 || len(tokens) < 1+len(policy.FixedArgs)-1 ||
+				!slices.Equal(tokens[1:1+len(policy.FixedArgs)-1], policy.FixedArgs[:len(policy.FixedArgs)-1]) ||
+				slices.Contains(tokens, policy.FixedArgs[len(policy.FixedArgs)-1]) {
+				return fail("The saved command does not match this engine's startup command.")
+			}
+			tokens = tokens[1+len(policy.FixedArgs)-1:]
+		} else {
+			tokens = tokens[1+len(policy.FixedArgs):]
 		}
-		tokens = tokens[1+len(policy.FixedArgs):]
 	} else if request.Format != "" && request.Format != launchTextFormat {
 		return fail("Unsupported engine argument format.")
 	}

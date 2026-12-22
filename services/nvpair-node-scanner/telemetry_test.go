@@ -28,6 +28,11 @@ func TestTelemetryDispatch_UpdatesInventoryAndSchedulingTogether(t *testing.T) {
 	f.info.Peer.Services[noderec.ServiceOllama] = 11435
 	f.info.CPU = &CPUInfo{Name: "updated CPU", Cores: 16}
 	f.info.GPUs[0].UtilizationPercent = 95
+	temperature := uint32(87)
+	f.info.GPUs[0].TemperatureCelsius = &temperature
+	power, maximum := 192.5, 300.0
+	f.info.GPUs[0].PowerWatts = &power
+	f.info.GPUs[0].MaxPowerWatts = &maximum
 	var reads atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
 	releaseRead := sync.OnceFunc(func() { close(release) })

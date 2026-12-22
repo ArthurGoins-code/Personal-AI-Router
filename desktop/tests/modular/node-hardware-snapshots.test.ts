@@ -16,6 +16,84 @@ import { getModularBridgeState } from '@/electron/service-bridge/modular-state'
 afterEach(() => vi.restoreAllMocks())
 
 describe('broker hardware snapshots', () => {
+    it('forwards valid per-GPU power and omits invalid readings or limits', () => {
+        const state = getModularBridgeState()
+        const hostUuid = 'power-hardware'
+        vi.mocked(emitBridgePush).mockClear()
+        state.handleNotification({
+            source: 'broker',
+            method: 'discovery:nodes-changed',
+            params: [
+                {
+                    hostUuid,
+                    discoveryRecordId: 'record:power-hardware',
+                    identityVerification: 'pinned',
+                    info: {
+                        hostUuid,
+                        observedAt: 100_000,
+                        GPUs: [
+                            { name: 'GPU A', power_watts: 123.45, max_power_watts: 300 },
+                            { name: 'GPU B', power_watts: 0, max_power_watts: 0 },
+                            { name: 'GPU C', power_watts: '[N/A]', max_power_watts: 150 }
+                        ]
+                    }
+                }
+            ]
+        })
+
+        expect(emitBridgePush).toHaveBeenCalledWith(
+            'metrics:update',
+            expect.objectContaining({
+                id: hostUuid,
+                current: expect.objectContaining({
+                    gpuPower: [
+                        { id: `${hostUuid}:gpu:0`, value: 123.45, maxValue: 300 },
+                        { id: `${hostUuid}:gpu:1`, value: 0, maxValue: undefined }
+                    ]
+                })
+            })
+        )
+    })
+
+    it('forwards temperature only for GPUs with a valid reading', () => {
+        const state = getModularBridgeState()
+        const hostUuid = 'temperature-hardware'
+        vi.mocked(emitBridgePush).mockClear()
+        state.handleNotification({
+            source: 'broker',
+            method: 'discovery:nodes-changed',
+            params: [
+                {
+                    hostUuid,
+                    discoveryRecordId: 'record:temperature-hardware',
+                    identityVerification: 'pinned',
+                    info: {
+                        hostUuid,
+                        observedAt: 100_000,
+                        GPUs: [
+                            { name: 'GPU A', temperature_celsius: 0 },
+                            { name: 'GPU B', temperature_celsius: '[N/A]' },
+                            { name: 'GPU C', temperature_celsius: 95 }
+                        ]
+                    }
+                }
+            ]
+        })
+
+        expect(emitBridgePush).toHaveBeenCalledWith(
+            'metrics:update',
+            expect.objectContaining({
+                id: hostUuid,
+                current: expect.objectContaining({
+                    gpuTemperature: [
+                        { id: `${hostUuid}:gpu:0`, value: 0 },
+                        { id: `${hostUuid}:gpu:2`, value: 95 }
+                    ]
+                })
+            })
+        )
+    })
+
     const test = (name: string, verification: NodeIdentityVerification): void => {
         it(name, () => {
             const state = getModularBridgeState()
@@ -102,7 +180,7 @@ describe('broker hardware snapshots', () => {
         const discoveryRecordId = 'record:aged-hardware'
         const info = {
             hostUuid,
-            GPUs: [{ name: 'Cached GPU', utilization_percent: 25 }],
+            GPUs: [{ name: 'Cached GPU', utilization_percent: 25, temperature_celsius: 87 }],
             telemetryValid: true,
             msSince: 7000,
             observedAt: 100_000
@@ -121,7 +199,10 @@ describe('broker hardware snapshots', () => {
             'metrics:update',
             expect.objectContaining({
                 id: hostUuid,
-                current: expect.objectContaining({ timestamp: 100_000 })
+                current: expect.objectContaining({
+                    timestamp: 100_000,
+                    gpuTemperature: [{ id: `${hostUuid}:gpu:0`, value: 87 }]
+                })
             })
         )
 

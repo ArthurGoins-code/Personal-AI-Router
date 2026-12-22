@@ -25,6 +25,11 @@ export interface ModelRowProps {
      * store on the superseding push / timeout.
      */
     pendingAction?: EngineCommandType
+    /**
+     * Average generation speed for a llama.cpp model, retained while
+     * the engine runs. Absent for other engines and before generation.
+     */
+    tokensPerSecond?: number
     displayName: (name: string) => string
     onAction: (modelName: string, action: string) => void
     onExpiryChange: (modelName: string, value: ModelExpiry) => void

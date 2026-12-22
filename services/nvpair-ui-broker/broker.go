@@ -232,6 +232,7 @@ type Broker struct {
 	lmstudioReadyMu                  sync.Mutex
 	store                            *discoveryStore
 	telemetry                        *telemetryCache
+	llamaMetrics                     *llamaMetricsCache
 	localInfoMu                      sync.Mutex
 	localInfo                        *localInfoObservation
 	peerMetadataMu                   sync.Mutex
@@ -453,6 +454,7 @@ func NewBroker(codec *Codec, paths workerPaths) *Broker {
 		clusterDir:            paths.clusterDir,
 		store:                 newDiscoveryStore(),
 		telemetry:             newTelemetryCache(),
+		llamaMetrics:          newLlamaMetricsCache(),
 		relayDir:              relay.NewDirectory(),
 		regCache:              relay.NewRegistrationCache(),
 		manualNodeStatuses:    make(map[string]manualNodeStatusEntry),
@@ -661,6 +663,8 @@ func (b *Broker) spawnScanner() (supervisedHandle, error) {
 		b.failWorkloadsForNode,
 		func(telemetry noderec.NodeTelemetry) { b.ingestTelemetry(sourceScanner, telemetry) },
 		func(hostUUID string) { b.removeTelemetry(sourceScanner, hostUUID) },
+		func(event noderec.LlamaMetricsEvent) { b.pushLlamaMetrics(event) },
+		func(hostUUID string) { b.removeLlamaMetrics(hostUUID) },
 		b.updateLocalPeerMetadata,
 		b.pushNodeInfo,
 		b.clusterDirArgs()...,
